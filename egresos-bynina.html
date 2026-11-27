@@ -665,7 +665,7 @@ function vCuentas(){
   const fp=factPendientes(),fsp=fp.filter(([,it])=>!(it.precio_taller>0)).length;
   $('#vista').innerHTML=`${fp.length?`<button id="irfact" class="card" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;border-color:#f59e0b;background:#fffbeb">
     <span><b>🧾 ${fp.length} corte${fp.length!==1?'s':''} finalizado${fp.length!==1?'s':''} para facturar</b><span class="sub" style="display:block;margin:2px 0 0">${fsp?fsp+' sin precio · ':''}tocá para revisar y facturar</span></span>
-    <span class="num" style="font-weight:700">${money(fp.reduce((a,[,it])=>a+factMonto(it),0))}</span></button>`:''}
+    <span class="num" style="font-weight:700">${factTotMon(fp.map(([,it])=>it))}</span></button>`:''}
   ${(()=>{const l=ingPend();if(!l.length)return'';const tot={};l.forEach(x=>{if(x.total>0)tot[x.moneda]=(tot[x.moneda]||0)+x.total});
     return `<button id="iring" class="card" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;border-color:#f59e0b;background:#fffbeb">
     <span><b>📥 ${l.length} ingreso${l.length!==1?'s':''} de fábrica para confirmar</b><span class="sub" style="display:block;margin:2px 0 0">Tela y avíos que cargó Noelia · tocá para revisar con la factura</span></span>
@@ -766,6 +766,9 @@ function factFechaIso(it){const m=String(it.fecha_entregado||'').match(/^(\d{1,2
 function factCierreIso(it){return it.fecha_cerrado?iso(new Date(it.fecha_cerrado)):factFechaIso(it)}
 function factCant(it){if(it.facturacion_cantidad_manual!=null)return Number(it.facturacion_cantidad_manual)||0;return Object.values(it.grilla||{}).reduce((s,f)=>s+(f.ok||0)+(f.detalle||0)+(f.fallado_tela||0),0)}
 function factMonto(it){return factCant(it)*(Number(it.precio_taller)||0)}
+// Nov 2026: prendas de proveedor en dólares — precio_taller está en la moneda de la entrega (moneda_precio) y solo se factura a una cuenta en esa moneda.
+function factMon(it){return it&&it.moneda_precio==='USD'?'USD':'ARS'}
+function factTotMon(list){const t={};list.forEach(it=>{const m=factMon(it);t[m]=(t[m]||0)+factMonto(it)});const ks=Object.keys(t);return ks.length?ks.sort().map(m=>money(t[m],m)).join(' + '):money(0)}
 function factDest(it){return (it.taller||it.proveedor||'').trim()||'Sin taller'}
 // Un corte se puede mandar a otra cuenta (ej. taller duplicado "Ciprian" / "Ciprian (NINA)"): se guarda en
 // logistica/items/{id}/egresos_cuenta y solo cambia a qué cuenta de egresos se factura; en fábrica queda igual.
@@ -785,16 +788,16 @@ function vFact(){
   const grupos={};l.forEach(([id,it])=>{const k=factGrupo(it);(grupos[k]=grupos[k]||[]).push([id,it])});
   const ctasCC=Object.entries(S.cuentas).filter(([,c])=>c.activo!==false&&c.llevaCC).sort((a,b)=>a[1].nombre.localeCompare(b[1].nombre));
   const bloques=Object.keys(grupos).sort((a,b)=>factGrupoNom(a).localeCompare(factGrupoNom(b))).map(t=>{
-    const cid=t.startsWith('cta:')?t.slice(4):ctaDeTaller(t),its=grupos[t],tot=its.reduce((a,[,it])=>a+factMonto(it),0),conPrecio=its.filter(([,it])=>it.precio_taller>0).length;
-    const vinc=t.startsWith('cta:')?`<span class="sub" style="margin:0">→ cuenta <b>${esc(ctaNom(cid))}</b> · cortes movidos a mano a esta cuenta</span>`:cid?`<span class="sub" style="margin:0">→ cuenta <b>${esc(ctaNom(cid))}</b>${monCta(cid)!=='ARS'?' <span style="color:var(--danger)">(en dólares: cambiá la vinculación)</span>':''} · <a href="#" data-desv="${esc(t)}" style="color:inherit">cambiar</a></span>`
+    const cid=t.startsWith('cta:')?t.slice(4):ctaDeTaller(t),its=grupos[t],totTxt=factTotMon(its.map(([,it])=>it)),conPrecio=its.filter(([,it])=>it.precio_taller>0&&factMon(it)===monCta(cid)).length;
+    const vinc=t.startsWith('cta:')?`<span class="sub" style="margin:0">→ cuenta <b>${esc(ctaNom(cid))}</b> · cortes movidos a mano a esta cuenta</span>`:cid?`<span class="sub" style="margin:0">→ cuenta <b>${esc(ctaNom(cid))}</b>${its.some(([,it])=>factMon(it)!==monCta(cid))?` <span style="color:var(--danger)">(la cuenta está en ${monCta(cid)==='USD'?'dólares':'pesos'} y hay entregas en ${monCta(cid)==='USD'?'pesos':'dólares'}: cambiá la vinculación)</span>`:''} · <a href="#" data-desv="${esc(t)}" style="color:inherit">cambiar</a></span>`
       :`<select data-vinc="${esc(t)}" style="max-width:260px"><option value="">Elegí la cuenta de este taller…</option>${ctasCC.map(([id,c])=>`<option value="${id}">${esc(c.nombre)} · ${esc(c.tipo)}</option>`).join('')}<option value="__nueva">+ Crear cuenta "${esc(t)}"</option></select>`;
     return `<div class="card" style="padding:0;overflow:hidden">
       <div style="padding:12px 14px;background:#fafbfc;border-bottom:1px solid var(--line)">
-        <div class="hdr"><b style="font-size:16px">🧵 ${esc(factGrupoNom(t))}</b><span class="num" style="font-weight:700">${money(tot)}</span></div>
+        <div class="hdr"><b style="font-size:16px">🧵 ${esc(factGrupoNom(t))}</b><span class="num" style="font-weight:700">${totTxt}</span></div>
         <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">${vinc}
         ${cid&&conPrecio>1?`<button data-ftodos="${esc(t)}" class="pri" style="padding:6px 10px;font-size:13px">Facturar los ${conPrecio} con precio</button>`:''}</div>
       </div>
-      ${its.map(([id,it])=>{const cant=factCant(it),pre=Number(it.precio_taller)||0,man=it.facturacion_cantidad_manual!=null;
+      ${its.map(([id,it])=>{const cant=factCant(it),pre=Number(it.precio_taller)||0,man=it.facturacion_cantidad_manual!=null,mon=factMon(it);
         return `<div style="display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap">
         ${it.foto?`<img src="${esc(it.foto)}" alt="" loading="lazy" style="width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none">`:''}
         <div style="flex:1;min-width:170px"><div style="font-weight:700">Corte ${esc(it.numero_corte||'s/n°')} · ${esc(it.code||'')}</div>
@@ -803,13 +806,13 @@ function vFact(){
             <select data-fmov="${id}" style="width:auto;max-width:210px;padding:5px 8px;font-size:12px"><option value="">Mover a otra cuenta…</option>${it.egresos_cuenta?'<option value="__orig">↩ Volver a su taller</option>':''}${ctasCC.filter(([k])=>k!==cid).map(([k,c])=>`<option value="${k}">${esc(c.nombre)}</option>`).join('')}</select>
             <a href="#" data-fnofact="${id}" style="font-size:12px;color:var(--muted)">No se factura</a></div></div>
         <label style="margin:0;font-size:12px;color:var(--muted)">Cant.${man?' (a mano)':''}<input data-fcant="${id}" class="num" inputmode="numeric" value="${cant}" style="width:70px;display:block"></label>
-        <label style="margin:0;font-size:12px;color:${pre?'var(--muted)':'var(--danger)'}">${pre?'Precio':'Falta precio'}<input data-fpre="${id}" class="num" inputmode="decimal" value="${pre?pre.toLocaleString('es-AR'):''}" placeholder="$/u" style="width:80px;display:block;${pre?'':'border-color:var(--danger)'}"></label>
-        <div style="text-align:right;min-width:90px"><div class="num" style="font-weight:700">${pre?money(cant*pre):'—'}</div>
-        <button data-fact="${id}" class="pri" style="margin-top:4px;padding:6px 10px;font-size:13px" ${pre&&cid&&monCta(cid)==='ARS'?'':'disabled'}>Facturar</button></div>
+        <label style="margin:0;font-size:12px;color:${pre?'var(--muted)':'var(--danger)'}">${pre?'Precio':'Falta precio'}${mon==='USD'?' (US$)':''}<input data-fpre="${id}" class="num" inputmode="decimal" value="${pre?pre.toLocaleString('es-AR'):''}" placeholder="${mon==='USD'?'US$':'$'}/u" style="width:80px;display:block;${pre?'':'border-color:var(--danger)'}"></label>
+        <div style="text-align:right;min-width:90px"><div class="num" style="font-weight:700">${pre?money(cant*pre,mon):'—'}</div>${mon==='USD'&&it.cotizacion_costo?`<div class="sub num" style="margin:0">costo a $ ${Number(it.cotizacion_costo).toLocaleString('es-AR')}</div>`:''}
+        <button data-fact="${id}" class="pri" style="margin-top:4px;padding:6px 10px;font-size:13px" ${pre&&cid&&monCta(cid)===mon?'':'disabled'}>Facturar</button></div>
       </div>`}).join('')}
     </div>`}).join('');
   $('#vista').innerHTML=`<div class="hdr" style="margin-bottom:10px"><button id="fvolver">Volver a cuentas</button><button id="ftraer">⤓ Traer cortes anteriores</button></div>
-  <div class="hdr" style="margin-bottom:4px"><span style="font-size:18px;font-weight:700">Cortes para facturar</span><span class="num" style="font-weight:700">${money(l.reduce((a,[,it])=>a+factMonto(it),0))}</span></div>
+  <div class="hdr" style="margin-bottom:4px"><span style="font-size:18px;font-weight:700">Cortes para facturar</span><span class="num" style="font-weight:700">${factTotMon(l.map(([,it])=>it))}</span></div>
   <p class="sub" style="margin-bottom:10px">Cortes contados y controlados en Logística desde el ${fmtF(factArranque())}. Revisá cantidad y precio: al facturar, el monto queda fijo como Debe en la cuenta del taller. Si algo estaba mal, borrás ese debe en la cuenta y el corte vuelve acá.</p>
   ${!S.logiOk?'<div class="empty">Cargando cortes de Logística…</div>':bloques||'<div class="empty">No hay cortes pendientes de facturar. 🎉</div>'}
   ${(()=>{const nf=Object.entries(S.logi||{}).filter(([,it])=>it&&it.egresos_no_facturar&&it.no_facturar&&!it.facturado_cta_cte);if(!nf.length)return'';
@@ -831,27 +834,26 @@ function vFact(){
     await db.ref(`fabrica_v5/logistica/items/${x.dataset.fcant}/facturacion_cantidad_manual`).set(n===auto?null:n)});
   document.querySelectorAll('[data-vinc]').forEach(x=>x.onchange=async()=>{const t=x.dataset.vinc;let cid=x.value;if(!cid)return;
     if(cid==='__nueva'){const dup=Object.values(S.cuentas).some(c=>c.activo!==false&&c.nombre.toLowerCase()===t.toLowerCase());if(dup){toast('Ya hay una cuenta con ese nombre: elegila de la lista');x.value='';return}
-      cid=uid();await db.ref(ROOT+'/cuentas/'+cid).set({nombre:t,tipo:'Talleres',llevaCC:true,activo:true,moneda:'ARS',tallerFab:t});logAcc('crear','cuenta',cid,`${t} · Talleres · cta. cte.`);return}
+      cid=uid();await db.ref(ROOT+'/cuentas/'+cid).set({nombre:t,tipo:'Talleres',llevaCC:true,activo:true,moneda:factMon((factPendientes().find(([,it])=>factGrupo(it)===t)||[0,{}])[1]),tallerFab:t});logAcc('crear','cuenta',cid,`${t} · Talleres · cta. cte.`);return}
     await db.ref(ROOT+'/cuentas/'+cid+'/tallerFab').set(t);logAcc('editar','cuenta',cid,`${ctaNom(cid)} vinculada al taller "${t}" de fábrica`)});
   document.querySelectorAll('[data-desv]').forEach(a=>a.onclick=async ev=>{ev.preventDefault();const t=a.dataset.desv,cid=ctaDeTaller(t);if(!cid)return;
     if(S.cuentas[cid].tallerFab)await db.ref(ROOT+'/cuentas/'+cid+'/tallerFab').remove();else await db.ref(ROOT+'/cuentas/'+cid+'/tallerFab').set('—');render()});
   document.querySelectorAll('[data-fact]').forEach(b=>b.onclick=async()=>{const id=b.dataset.fact,it=S.logi[id];
-    if(!confirm(`¿Facturar corte ${it.numero_corte||''} a ${factCtaDe(it)?ctaNom(factCtaDe(it)):factDest(it)} por ${money(factMonto(it))}?\n\n${factCant(it)} u. × ${money(it.precio_taller)}. Queda como Debe en la cuenta del taller.`))return;
+    if(!confirm(`¿Facturar corte ${it.numero_corte||''} a ${factCtaDe(it)?ctaNom(factCtaDe(it)):factDest(it)} por ${money(factMonto(it),factMon(it))}?\n\n${factCant(it)} u. × ${money(it.precio_taller,factMon(it))}. Queda como Debe en la cuenta del taller.`))return;
     await factFacturar([id]);});
-  document.querySelectorAll('[data-ftodos]').forEach(b=>b.onclick=async()=>{const t=b.dataset.ftodos;const ids=factPendientes().filter(([,it])=>factGrupo(it)===t&&it.precio_taller>0).map(([id])=>id);
-    const tot=ids.reduce((a,id)=>a+factMonto(S.logi[id]),0);
-    if(!confirm(`¿Facturar ${ids.length} cortes a ${factGrupoNom(t)} por ${money(tot)}?`))return;await factFacturar(ids);});
+  document.querySelectorAll('[data-ftodos]').forEach(b=>b.onclick=async()=>{const t=b.dataset.ftodos;const cidT=t.startsWith('cta:')?t.slice(4):ctaDeTaller(t);const ids=factPendientes().filter(([,it])=>factGrupo(it)===t&&it.precio_taller>0&&factMon(it)===monCta(cidT)).map(([id])=>id);
+    if(!confirm(`¿Facturar ${ids.length} cortes a ${factGrupoNom(t)} por ${factTotMon(ids.map(id=>S.logi[id]))}?`))return;await factFacturar(ids);});
 }
 async function factFacturar(ids){
   const up={},ahora=Date.now();let n=0;
   ids.forEach(id=>{const it=S.logi[id];if(!it||it.facturado_cta_cte||it.no_facturar||!(it.precio_taller>0))return;
-    const cid=factCtaDe(it);if(!cid||monCta(cid)!=='ARS')return;
+    const cid=factCtaDe(it);if(!cid||monCta(cid)!==factMon(it))return;
     const cant=factCant(it),pre=Number(it.precio_taller),monto=Math.round(cant*pre*100)/100,nid=uid();
     const descBase=`Corte ${it.numero_corte||'s/n°'}${it.name?' · '+it.name:''}`;
-    up[ROOT+'/cargos/'+nid]={cuenta:cid,fecha:factFechaIso(it),desc:`${it.code||''} ${descBase} · ${cant} × ${pre.toLocaleString('es-AR')}`.trim(),descBase,codigo:it.code||null,cantidad:cant,precio:pre,monto,lado:null,motivo:null,logiId:id,creadoPor:S.user,ts:ahora};
+    up[ROOT+'/cargos/'+nid]={cuenta:cid,fecha:factFechaIso(it),desc:`${it.code||''} ${descBase} · ${cant} × ${factMon(it)==='USD'?'US$ ':''}${pre.toLocaleString('es-AR')}`.trim(),descBase,codigo:it.code||null,cantidad:cant,precio:pre,monto,lado:null,motivo:null,logiId:id,creadoPor:S.user,ts:ahora};
     const b=`fabrica_v5/logistica/items/${id}/`;
     Object.assign(up,{[b+'facturado_cta_cte']:true,[b+'facturacion_monto']:monto,[b+'facturacion_fecha']:new Date().toLocaleDateString('es-AR'),[b+'facturacion_fecha_registro']:ahora,[b+'facturacion_registrado_por']:S.user,[b+'facturacion_en']:'egresos',[b+'egresos_cargo_id']:nid});
-    up[ROOT+'/log/'+uid()]={ts:ahora,user:S.user,accion:'facturar',tipo:'corte',refId:nid,resumen:`${ctaNom(cid)} · ${descBase} · ${money(monto)}`};n++});
+    up[ROOT+'/log/'+uid()]={ts:ahora,user:S.user,accion:'facturar',tipo:'corte',refId:nid,resumen:`${ctaNom(cid)} · ${descBase} · ${money(monto,factMon(it))}`};n++});
   if(!n){toast('No había nada para facturar (revisá precio y cuenta)');return}
   try{await db.ref().update(up);toast(n>1?`${n} cortes facturados`:'Corte facturado')}catch(e){console.error(e);toast('No se pudo facturar: '+(e.message||e))}
 }
@@ -1609,7 +1611,7 @@ function vInicio(){
       ${kpi(totMon(sfl),`pendiente sin fecha · ${sfl.length}`,false,'agenda')}</div>
     ${lab('Pagos vencidos',venc.length)}${venc.length?`<div class="list">${venc.map(filaOcc).join('')}</div>`:vacio('No hay nada vencido.')}
     ${lab('Vence en los próximos 7 días',sem.length,'<button data-ir="agenda">Ver agenda ›</button>')}${sem.length?`<div class="list">${sem.map(filaOcc).join('')}</div>`:vacio('No vence nada esta semana.')}
-    ${lab('Entregas de talleres para facturar',fact.length,fact.length?'<button data-ir="fact">Ir a facturar ›</button>':'')}${fact.length?`<div class="list">${fact.map(({it})=>`<div class="row" data-ir="fact" style="align-items:center"><div style="min-width:0;flex:1"><b style="font-size:14px">Corte ${esc(String(it.numero_corte||'').replace(/^corte\s*/i,''))} · ${esc(it.code||'')}${it.name?' · '+esc(it.name):''}</b><div class="sub">${esc(it.taller||it.proveedor||'Sin taller')} · ${factCant(it).toLocaleString('es-AR')} prendas${Number(it.precio_taller)>0?' · '+money(Number(it.precio_taller),'ARS')+' c/u':' · sin precio'}</div></div><b style="white-space:nowrap">${Number(it.precio_taller)>0?money(factMonto(it),'ARS'):''}</b></div>`).join('')}</div>`:vacio('No hay entregas para facturar.')}
+    ${lab('Entregas de talleres para facturar',fact.length,fact.length?'<button data-ir="fact">Ir a facturar ›</button>':'')}${fact.length?`<div class="list">${fact.map(({it})=>`<div class="row" data-ir="fact" style="align-items:center"><div style="min-width:0;flex:1"><b style="font-size:14px">Corte ${esc(String(it.numero_corte||'').replace(/^corte\s*/i,''))} · ${esc(it.code||'')}${it.name?' · '+esc(it.name):''}</b><div class="sub">${esc(it.taller||it.proveedor||'Sin taller')} · ${factCant(it).toLocaleString('es-AR')} prendas${Number(it.precio_taller)>0?' · '+money(Number(it.precio_taller),factMon(it))+' c/u':' · sin precio'}</div></div><b style="white-space:nowrap">${Number(it.precio_taller)>0?money(factMonto(it),factMon(it)):''}</b></div>`).join('')}</div>`:vacio('No hay entregas para facturar.')}
     ${lab('Remitos de tela y avíos sin factura',ing.length,ing.length?'<button data-ir="ingfab">Confirmar ›</button>':'')}${ing.length?`<div class="list">${ing.map(x=>`<div class="row" data-ir="ingfab" style="align-items:center"><div style="min-width:0;flex:1"><b style="font-size:14px">${esc(x.tipo)} · ${esc(x.proveedor)}${x.remito?' · remito '+esc(x.remito):''}</b><div class="sub">${esc(x.detalle)}${x.por?' · cargó '+esc(({noelia:'Noelia',ariel:'Ariel',peque:'Peque',emir:'Emir'})[x.por]||x.por):''}</div></div><span class="pill p-pend">${x.total?money(x.total,x.moneda):'sin importe'}</span></div>`).join('')}</div>`:vacio('No hay remitos sin factura.')}
     ${lab('Devoluciones de tela para descontar',dev.length,dev.length?'<button data-ir="devtela">Descontar ›</button>':'')}${dev.length?`<div class="list">${dev.map(g=>`<div class="row" data-ir="devtela" style="align-items:center"><div style="min-width:0;flex:1"><b style="font-size:14px">${esc(g.proveedor)}${g.remito?' · remito '+esc(g.remito):''}</b><div class="sub">${g.rollos.length} rollo${g.rollos.length!==1?'s':''} devuelto${g.rollos.length!==1?'s':''}${g.sinPrecio?' · '+g.sinPrecio+' sin precio':''}</div></div><span class="pill p-pend">${money(g.importe,g.moneda)}</span></div>`).join('')}</div>`:vacio('No hay devoluciones pendientes.')}`;
   document.querySelectorAll('#vista [data-ipagar]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const[p,k]=b.dataset.ipagar.split('|');abrirPagar(p,k)});
