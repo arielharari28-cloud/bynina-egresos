@@ -677,7 +677,7 @@ function vCuentas(){
   ${S.cuentaTipo==='Talleres'&&S.logiOk&&(traerA().length||traerB().length)?`<div style="margin:-4px 0 10px"><a href="#" id="irtraer" style="font-size:13px;color:var(--muted)">⤓ Traer cortes anteriores (${traerA().length+traerB().length})</a></div>`:''}
   <div class="chips" style="margin-bottom:10px">${TIPOS.map(t=>`<button class="chip ${S.cuentaTipo===t?'on':''}" data-t="${t}">${t}</button>`).join('')}</div>
   <div class="hdr" style="margin-bottom:8px"><span class="sub">Saldo total ${S.cuentaTipo.toLowerCase()}</span><span class="num" style="font-weight:700">${money(totA)}${totU?' + '+money(totU,'USD'):''}</span></div>
-  ${l.length?`<div class="list">${l.map(([id,c])=>{const s=saldoCuenta(id);return `<div class="row" data-c="${id}"><div><div style="font-weight:700">${esc(c.nombre)}</div><div class="sub">Debe ${money(s.debe,monCta(id))} · Haber ${money(s.haber,monCta(id))}</div></div><div class="num" style="font-weight:700;${s.saldo<0?'color:var(--ok)':''}">${money(s.saldo,monCta(id))}</div></div>`}).join('')}</div>`
+  ${l.length?`<div class="list">${l.map(([id,c])=>{const s=saldoCuenta(id);return `<div class="row" data-c="${id}"><div><div style="font-weight:700">${esc(c.nombre)}${c.revisar?' <span class="pill p-par">a revisar</span>':''}</div><div class="sub">Debe ${money(s.debe,monCta(id))} · Haber ${money(s.haber,monCta(id))}</div></div><div class="num" style="font-weight:700;${s.saldo<0?'color:var(--ok)':''}">${money(s.saldo,monCta(id))}</div></div>`}).join('')}</div>`
   :`<div class="empty">No hay cuentas de ${S.cuentaTipo.toLowerCase()} con cuenta corriente. Creala desde Ajustes.</div>`}`;
   document.querySelectorAll('[data-t]').forEach(x=>x.onclick=()=>{S.cuentaTipo=x.dataset.t;render()});
   document.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{S.cuentaAbierta=x.dataset.c;window.scrollTo(0,0);render()});
@@ -710,6 +710,7 @@ function vLedger(cid){
     <div class="actions" style="margin:8px 0 0;flex-wrap:wrap"><button data-rg="${x.id}" class="pri">Guardar</button><button data-rauto="${x.id}">Automático (más viejo)</button><button data-rvie="${x.id}">A cuenta de cortes viejos</button></div></td></tr>`};
   $('#vista').innerHTML=`<button id="volver" style="margin-bottom:10px">Volver a cuentas</button>
   <div class="hdr" style="margin-bottom:8px"><span style="font-size:18px;font-weight:700">${esc(c.nombre)}</span><span class="sub">${esc(c.tipo)}${mc==='USD'?' · en dólares':''}</span></div>
+  ${c.revisar?`<div style="border:1px solid #9B5C6B;color:#9B5C6B;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:13px;display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>A revisar:</b> ${esc(c.revisar)}</span>${S.user==='ariel'?'<a href="#" id="revok" style="color:#416096;white-space:nowrap">Ya está revisada</a>':''}</div>`:''}
   <div class="grid2" style="margin-bottom:10px"><div class="met"><div class="l">Saldo actual</div><div class="v num">${money(s.saldo,mc)}</div></div>
   <div class="met"><div class="l">Último pago</div><div class="num" style="font-weight:700;margin-top:4px">${s.ult?fmtFc(s.ult.fecha)+' · '+money(s.ult.monto,mc):'Sin pagos'}</div></div></div>
   ${(()=>{const ad=imp.debes.filter(d=>d.est!=='ok');if(!imp.debes.length)return '';const np=ad.filter(d=>d.est==='par').length,tl=c.tipo==='Talleres'?'Cortes adeudados':'Debes adeudados',v=ad[0];
@@ -743,6 +744,7 @@ function vLedger(cid){
   $('#ldesc').onclick=()=>abrirCargo(null,cid,'haber');
   $('#lpago').onclick=()=>{const cat=activos(S.cfg.categorias).find(([,k])=>(c.tipo==='Talleres'&&k.nombre==='Talleres')||(c.tipo==='Empleados'&&/sueldo/i.test(k.nombre)));
     const d=nuevoDraft({cuenta:cid,categoria:cat?cat[0]:null,moneda:mc});abrirModal('<h2>Cargar pago · '+esc(c.nombre)+'</h2>'+formEgreso(d,false)+'<button id="fcan2" style="width:100%;margin-top:8px">Cancelar</button>');bindFormEgreso(d,false,$('#modal'),cerrarModal);$('#fcan2').onclick=cerrarModal};
+  if($('#revok'))$('#revok').onclick=async ev=>{ev.preventDefault();await db.ref(ROOT+'/cuentas/'+cid+'/revisar').remove();logAcc('editar','cuenta',cid,`${c.nombre}: marcada como revisada`);render()};
   document.querySelectorAll('table.lg tr[data-id]').forEach(r=>r.onclick=()=>r.dataset.k==='debe'||r.dataset.k==='desc'?abrirCargo(r.dataset.id,cid):abrirEgreso(r.dataset.id));
   document.querySelectorAll('[data-lf]').forEach(b=>b.onclick=()=>{S.ledFiltro=b.dataset.lf;S.reasig=null;render()});
   document.querySelectorAll('[data-lc]').forEach(b=>b.onclick=()=>{S.ledCon=b.dataset.lc||null;S.reasig=null;render()});
