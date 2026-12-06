@@ -179,7 +179,7 @@ function iniciarDatos(){
       await db.ref(ROOT+'/config').update(up);return;}
     S.cfg=c;render();
   });
-  db.ref(ROOT+'/cuentas').on('value',s=>{S.cuentas=s.val()||{};render()});
+  db.ref(ROOT+'/cuentas').on('value',s=>{S.cuentas=s.val()||{};S.cuentasOk=true;render();factAutoProgramar()});
   db.ref(ROOT+'/egresos').on('value',s=>{S.egresos=s.val()||{};render()});
   db.ref(ROOT+'/cargos').on('value',s=>{S.cargos=s.val()||{};render()});
   db.ref(ROOT+'/programados').on('value',s=>{S.programados=s.val()||{};render()});
@@ -191,7 +191,7 @@ function iniciarDatos(){
     if(!v.fuentes){const up={};['Nina Cya - Credicoop','Efectivo local','Mercado Pago'].forEach((n,i)=>up['fuentes/'+uid()]={nombre:n,orden:i,saldo:0});await db.ref(ROOT+'/caja').update(up);return}
     S.caja=v;if(S.view==='agenda'&&S.agModo==='caja')render()});
   // Cortes controlados en Logística (app de fábrica, misma base) para facturar a los talleres desde acá.
-  db.ref('fabrica_v5/logistica/items').on('value',s=>{S.logi=s.val()||{};S.logiOk=true;if(S.view==='inicio'||S.view==='fact'||S.view==='cuentas'||S.view==='traer')render()});
+  db.ref('fabrica_v5/logistica/items').on('value',s=>{S.logi=s.val()||{};S.logiOk=true;factAutoProgramar();if(S.view==='inicio'||S.view==='fact'||S.view==='cuentas'||S.view==='traer')render()});
   // Rollos de tela de fábrica: las devoluciones al proveedor que carga Ariel en Telas se descuentan acá.
   db.ref('fabrica_v5/telas_stock/rollos').on('value',s=>{S.rollos=s.val()||{};S.rollosOk=true;if(S.view==='inicio'||S.view==='cuentas'||S.view==='devtela')render()});
   // Ingresos de fábrica que carga Noelia (remitos de tela y avíos): Meli los confirma contra la factura y suman a la cuenta.
@@ -806,7 +806,8 @@ function vFact(){
           <div class="sub" style="margin:2px 0 0">${esc(it.name||'')} · entregó ${fmtFc(factFechaIso(it))}${it.proceso==='terminacion'?' · terminación':''}${it.egresos_cuenta?` · <b>movido a mano</b> (era ${esc(factDest(it))})`:''}</div>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px">
             <select data-fmov="${id}" style="width:auto;max-width:210px;padding:5px 8px;font-size:12px"><option value="">Mover a otra cuenta…</option>${it.egresos_cuenta?'<option value="__orig">↩ Volver a su taller</option>':''}${ctasCC.filter(([k])=>k!==cid).map(([k,c])=>`<option value="${k}">${esc(c.nombre)}</option>`).join('')}</select>
-            <a href="#" data-fnofact="${id}" style="font-size:12px;color:var(--muted)">No se factura</a></div></div>
+            <a href="#" data-fnofact="${id}" style="font-size:12px;color:var(--muted)">No se factura</a>
+            <a href="#" data-fret="${id}" style="font-size:12px;color:${it.egresos_retener?'#9B5C6B':'var(--muted)'}">${it.egresos_retener?'Retenido · soltar':'Retener'}</a></div>${it.egresos_retener&&it.egresos_retener_motivo?`<div class="sub" style="margin:4px 0 0;color:#9B5C6B">Retenido: ${esc(it.egresos_retener_motivo)}</div>`:''}</div>
         <label style="margin:0;font-size:12px;color:var(--muted)">Cant.${man?' (a mano)':''}<input data-fcant="${id}" class="num" inputmode="numeric" value="${cant}" style="width:70px;display:block"></label>
         <label style="margin:0;font-size:12px;color:${pre?'var(--muted)':'var(--danger)'}">${pre?'Precio':'Falta precio'}${mon==='USD'?' (US$)':''}<input data-fpre="${id}" class="num" inputmode="decimal" value="${pre?pre.toLocaleString('es-AR'):''}" placeholder="${mon==='USD'?'US$':'$'}/u" style="width:80px;display:block;${pre?'':'border-color:var(--danger)'}"></label>
         <div style="text-align:right;min-width:90px"><div class="num" style="font-weight:700">${pre?money(cant*pre,mon):'—'}</div>${mon==='USD'&&it.cotizacion_costo?`<div class="sub num" style="margin:0">costo a $ ${Number(it.cotizacion_costo).toLocaleString('es-AR')}</div>`:''}
@@ -815,12 +816,15 @@ function vFact(){
     </div>`}).join('');
   $('#vista').innerHTML=`<div class="hdr" style="margin-bottom:10px"><button id="fvolver">Volver a cuentas</button><button id="ftraer">⤓ Traer cortes anteriores</button></div>
   <div class="hdr" style="margin-bottom:4px"><span style="font-size:18px;font-weight:700">Cortes para facturar</span><span class="num" style="font-weight:700">${factTotMon(l.map(([,it])=>it))}</span></div>
-  <p class="sub" style="margin-bottom:10px">Cortes contados y controlados en Logística desde el ${fmtF(factArranque())}. Revisá cantidad y precio: al facturar, el monto queda fijo como Debe en la cuenta del taller. Si algo estaba mal, borrás ese debe en la cuenta y el corte vuelve acá.</p>
+  <p class="sub" style="margin-bottom:10px">Cortes contados y controlados en Logística desde el ${fmtF(factArranque())}. Desde el 6/12 los que tienen precio y cuenta se cargan solos a la cuenta: acá quedan solo los que necesitan algo (precio, cuenta) o los que retuviste. Al facturar, el monto queda fijo como Debe en la cuenta del taller. Si algo estaba mal, borrás ese debe en la cuenta y el corte vuelve acá.</p>
   ${!S.logiOk?'<div class="empty">Cargando cortes de Logística…</div>':bloques||'<div class="empty">No hay cortes pendientes de facturar. 🎉</div>'}
   ${(()=>{const nf=Object.entries(S.logi||{}).filter(([,it])=>it&&it.egresos_no_facturar&&it.no_facturar&&!it.facturado_cta_cte);if(!nf.length)return'';
     return `<details class="card" style="margin-top:6px"><summary style="cursor:pointer;color:var(--muted)">Marcados que no se facturan (${nf.length}) — ver o volver a facturar</summary>
     ${nf.map(([id,it])=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap"><span><b>Corte ${esc(it.numero_corte||'s/n°')} · ${esc(it.code||'')}</b><span class="sub" style="display:block;margin:0">${esc(factDest(it))} · ${esc(it.name||'')}</span></span><button data-frevf="${id}" style="padding:6px 10px;font-size:13px">Volver a facturar</button></div>`).join('')}</details>`})()}`;
   $('#ftraer').onclick=()=>{S.view='traer';window.scrollTo(0,0);render()};
+  document.querySelectorAll('[data-fret]').forEach(a=>a.onclick=async ev=>{ev.preventDefault();const id=a.dataset.fret,it=S.logi[id],r=!it.egresos_retener;
+    await db.ref(`fabrica_v5/logistica/items/${id}`).update({egresos_retener:r||null,egresos_retener_motivo:r?(it.egresos_retener_motivo||null):null});
+    logAcc('editar','corte',id,`Corte ${it.numero_corte||'s/n°'} · ${factDest(it)}: ${r?'retenido (no se factura solo)':'se suelta'}`)});
   document.querySelectorAll('[data-fmov]').forEach(x=>x.onchange=async()=>{const id=x.dataset.fmov,v=x.value;if(!v)return;const it=S.logi[id];
     await db.ref(`fabrica_v5/logistica/items/${id}/egresos_cuenta`).set(v==='__orig'?null:v);
     logAcc('editar','corte',id,`Corte ${it.numero_corte||'s/n°'} ${v==='__orig'?'vuelve a '+factDest(it):'se factura a '+ctaNom(v)}`)});
@@ -846,7 +850,7 @@ function vFact(){
   document.querySelectorAll('[data-ftodos]').forEach(b=>b.onclick=async()=>{const t=b.dataset.ftodos;const cidT=t.startsWith('cta:')?t.slice(4):ctaDeTaller(t);const ids=factPendientes().filter(([,it])=>factGrupo(it)===t&&it.precio_taller>0&&factMon(it)===monCta(cidT)).map(([id])=>id);
     if(!confirm(`¿Facturar ${ids.length} cortes a ${factGrupoNom(t)} por ${factTotMon(ids.map(id=>S.logi[id]))}?`))return;await factFacturar(ids);});
 }
-async function factFacturar(ids){
+async function factFacturar(ids,auto){
   const up={},ahora=Date.now();let n=0;
   ids.forEach(id=>{const it=S.logi[id];if(!it||it.facturado_cta_cte||it.no_facturar||!(it.precio_taller>0))return;
     const cid=factCtaDe(it);if(!cid||monCta(cid)!==factMon(it))return;
@@ -855,11 +859,26 @@ async function factFacturar(ids){
     up[ROOT+'/cargos/'+nid]={cuenta:cid,fecha:factFechaIso(it),desc:`${it.code||''} ${descBase} · ${cant} × ${factMon(it)==='USD'?'US$ ':''}${pre.toLocaleString('es-AR')}`.trim(),descBase,codigo:it.code||null,cantidad:cant,precio:pre,monto,lado:null,motivo:null,logiId:id,creadoPor:S.user,ts:ahora};
     const b=`fabrica_v5/logistica/items/${id}/`;
     Object.assign(up,{[b+'facturado_cta_cte']:true,[b+'facturacion_monto']:monto,[b+'facturacion_fecha']:new Date().toLocaleDateString('es-AR'),[b+'facturacion_fecha_registro']:ahora,[b+'facturacion_registrado_por']:S.user,[b+'facturacion_en']:'egresos',[b+'egresos_cargo_id']:nid});
-    up[ROOT+'/log/'+uid()]={ts:ahora,user:S.user,accion:'facturar',tipo:'corte',refId:nid,resumen:`${ctaNom(cid)} · ${descBase} · ${money(monto,factMon(it))}`};n++});
-  if(!n){toast('No había nada para facturar (revisá precio y cuenta)');return}
-  try{await db.ref().update(up);toast(n>1?`${n} cortes facturados`:'Corte facturado')}catch(e){console.error(e);toast('No se pudo facturar: '+(e.message||e))}
+    up[ROOT+'/log/'+uid()]={ts:ahora,user:S.user,accion:auto?'facturar auto':'facturar',tipo:'corte',refId:nid,resumen:`${auto?'Automático · ':''}${ctaNom(cid)} · ${descBase} · ${money(monto,factMon(it))}`};n++});
+  if(!n){if(!auto)toast('No había nada para facturar (revisá precio y cuenta)');return}
+  try{await db.ref().update(up);toast(auto?(n>1?`${n} entregas nuevas cargadas solas a sus cuentas`:'1 entrega nueva cargada sola a su cuenta'):(n>1?`${n} cortes facturados`:'Corte facturado'))}catch(e){console.error(e);toast('No se pudo facturar: '+(e.message||e))}
 }
 
+
+// ---------- FACTURACIÓN AUTOMÁTICA (dic 2026) ----------
+// Desde el 6/12/2026 cada corte que se cierra en Logística con precio y con cuenta vinculada se factura solo:
+// la deuda queda en la cuenta del taller/proveedor el mismo día. Meli solo resuelve lo que queda en la lista
+// (sin precio, sin cuenta, moneda distinta o retenido a mano). Se cobra ok + detalle + fallado de tela, igual que a mano.
+// Para que dos pantallas abiertas no facturen dos veces, cada corte se reserva con una transacción antes de facturar.
+const FACT_AUTO_DESDE='2026-12-06';
+function factAutoListos(){return factPendientes().filter(([,it])=>!it.egresos_retener&&factCierreIso(it)>=FACT_AUTO_DESDE&&it.precio_taller>0&&(()=>{const c=factCtaDe(it);return c&&monCta(c)===factMon(it)})())}
+function factAutoProgramar(){if(!S.user||!S.logiOk||!S.cuentasOk)return;clearTimeout(S.factAutoT);S.factAutoT=setTimeout(factAuto,2500)}
+async function factAuto(){if(S.factAutoCorriendo)return;S.factAutoCorriendo=true;
+  try{const ids=[];
+    for(const [id] of factAutoListos()){const r=await db.ref(`fabrica_v5/logistica/items/${id}/egresos_auto_reserva`).transaction(v=>v?undefined:{por:S.user,ts:Date.now()});
+      if(r.committed)ids.push(id)}
+    if(ids.length){await factFacturar(ids,true)}
+  }catch(e){console.error('factAuto',e)}finally{S.factAutoCorriendo=false}}
 
 // ---------- TRAER CORTES ANTERIORES ----------
 // Para dejar bien la cuenta de cada taller con cortes de antes de pasar a egresos:
